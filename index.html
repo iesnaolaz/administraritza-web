@@ -112,7 +112,6 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
   <nav class="modes" id="modes">
     <a href="#aprender">Aprender</a>
     <a href="#test">Test</a>
-    <a href="#examen">Examen</a>
     <a href="#progreso">Progreso</a>
     <a href="#datos">Mis datos</a>
   </nav>
@@ -151,13 +150,14 @@ const DEMO={source:'demo',tabs:[
   ['¿Qué plazo tiene la Administración para resolver y notificar el recurso potestativo de reposición?','3 meses','1 mes','Artículo 124.2: un mes. No lo confundas con la alzada, que se resuelve en 3 meses.']]}
 ]};
 
-let bank=null, P=ls.get('ax.progress',{}), easyCache=ls.get('ax.easy',{});
+let bank=null, P=ls.get('ax.progress',{});
 let tema=ls.get('ax.tema','*');
-const sample=null;
+let EASY=[];
+const easyFor=it=>{if(it.z)return it.z;const n=norm(it.q);const m=EASY.find(([k])=>n.includes(norm(k)));return m?m[1]:''};
 let session=null;
 
 function prep(b){
-  for(const t of b.tabs){t.items=t.qs.map(r=>({q:r[0],f:r[1]||'',a:r[2],e:r[3]||'',tab:t.name,k:hash(t.name+'|'+r[0])}))}
+  for(const t of b.tabs){t.items=t.qs.map(r=>({q:r[0],f:r[1]||'',a:r[2],e:r[3]||'',z:r[4]||'',tab:t.name,k:hash(t.name+'|'+r[0])}))}
   return b;
 }
 const scope=()=>bank.tabs.filter(t=>tema==='*'||t.name===tema).flatMap(t=>t.items);
@@ -186,7 +186,7 @@ function saveProgress(){
 /* ---------- Leer filas de una pestaña ---------- */
 function rowsToQs(rows){
   rows=rows.map(r=>(r||[]).map(c=>String(c??'').trim()));
-  let h=-1,map={q:0,f:1,a:2,e:3};
+  let h=-1,map={q:0,f:1,a:2,e:3,z:-1};
   for(let i=0;i<Math.min(6,rows.length);i++){
     const n=rows[i].map(norm);
     if(n.some(c=>c.startsWith('pregunta'))){
@@ -194,12 +194,13 @@ function rowsToQs(rows){
       map.q=f(c=>c.startsWith('pregunta'));
       const fa=f(c=>c.includes('correct'));map.a=fa>=0?fa:f(c=>c.startsWith('respuesta'));
       map.f=f(c=>c.startsWith('fallo')||c.includes('incorrect')||c.includes('erronea'));
-      map.e=f(c=>c.startsWith('explic'));
+      map.e=f(c=>c.startsWith('explic')&&!c.includes('facil'));
+      map.z=f(c=>c.includes('facil'));
       break;
     }
   }
   const clean=s=>String(s||'').replace(/^\s*[A-Da-d][.)]\s+/,'').trim();
-  return rows.slice(h+1).map(r=>[r[map.q],clean(map.f>=0?r[map.f]:''),clean(r[map.a]),map.e>=0?r[map.e]:'']).filter(r=>r[0]&&r[2]);
+  return rows.slice(h+1).map(r=>[r[map.q],clean(map.f>=0?r[map.f]:''),clean(r[map.a]),map.e>=0?r[map.e]:'',map.z>=0?(r[map.z]||''):'']).filter(r=>r[0]&&r[2]);
 }
 function parseCSV(txt){
   const sep=(txt.split('\n')[0].match(/;/g)||[]).length>(txt.split('\n')[0].match(/,/g)||[]).length?';':(txt.includes('\t')?'\t':',');
@@ -297,7 +298,7 @@ function learnView(){
      ${it.f?`<div class="lbl">Cuidado con la trampa</div><div class="trap"><s>${esc(it.f)}</s> — esta es la respuesta equivocada que más se confunde</div>`:''}
      ${it.e?`<div class="lbl">Por qué</div><div class="expl">${esc(it.e)}</div>`:''}
      <div id="easy"></div>
-     ${sample?`<div class="actions" style="margin-top:12px"><button class="btn ghost" data-act="easy">Explícamelo más fácil</button></div>`:''}
+     ${easyFor(it)?`<div class="actions" style="margin-top:12px"><button class="btn ghost" data-act="easy">Explícamelo más fácil</button></div>`:''}
      <div class="lbl" style="margin-top:24px">¿La sabías?</div>
      <div class="actions" style="margin-top:6px">
        <button class="btn r0 grow" data-g="0">No la sabía<kbd>1</kbd></button>
@@ -306,7 +307,7 @@ function learnView(){
    :`<p class="hint">Piensa tu respuesta antes de mirar. Intentar recordar, aunque falles, es lo que fija la memoria.</p>
      <div class="actions"><button class="btn pen grow" data-act="show">Ver respuesta<kbd>espacio</kbd></button></div>`}
   </article>`;
-  if(s.shown&&easyCache[it.k])showEasy(easyCache[it.k]);
+
 }
 function gradeLearn(g){
   const s=session,it=s.q[s.i];rate(it,g);
@@ -331,9 +332,8 @@ function startTest(mode,list){
 function testView(mode){
   if(!session||session.mode!==mode)startTest(mode);
   const s=session,cur=s.q[s.i];
-  const pen=ls.get('ax.pen','0.3333');
-  const extra=mode==='exam'?`<label>Penalización por fallo<select id="pen">${[['0','Sin penalización'],['0.3333','−1/3 de acierto'],['0.25','−1/4 de acierto'],['0.5','−1/2 de acierto']].map(([v,l])=>`<option value="${v}" ${v===pen?'selected':''}>${l}</option>`).join('')}</select></label>`:'';
-  if(!cur){return mode==='exam'?examResult():testResult()}
+  const extra='';
+  if(!cur)return testResult();
   const it=cur.it,answered=cur.pick!==null&&mode==='test';
   view.innerHTML=setupBar(extra)+`<article class="card">
    <div class="meta"><span>${esc(it.tab)}</span><span class="num">${s.i+1} de ${s.q.length}</span></div>
@@ -346,11 +346,10 @@ function testView(mode){
      <p class="fb ${cur.opts[cur.pick]===it.a?'good':'bad'}">${cur.opts[cur.pick]===it.a?'¡Correcto!':'No es esa. La correcta es: '+esc(it.a)}</p>
      ${it.e?`<div class="expl">${esc(it.e)}</div>`:''}
      <div id="easy"></div>
-     <div class="actions">${sample?`<button class="btn ghost" data-act="easy">Explícamelo más fácil</button>`:''}<button class="btn pen grow" data-act="next">Siguiente<kbd>intro</kbd></button></div>`
-   :mode==='exam'?`<div class="actions"><button class="btn ghost" data-act="blank">Dejar en blanco</button><button class="btn pen grow" data-act="next" ${cur.pick===null?'disabled':''}>${s.i+1===s.q.length?'Terminar examen':'Siguiente'}</button></div>
-     <p class="note">En el examen no ves si aciertas hasta el final, como en la prueba real. Si no lo tienes claro, dejarla en blanco no resta.</p>`:''}
+     <div class="actions">${easyFor(it)?`<button class="btn ghost" data-act="easy">Explícamelo más fácil</button>`:''}<button class="btn pen grow" data-act="next">Siguiente<kbd>intro</kbd></button></div>`
+   :''}
   </article>`;
-  if(answered&&easyCache[it.k])showEasy(easyCache[it.k]);
+
 }
 function pickOption(j){
   const s=session,cur=s.q[s.i];
@@ -361,26 +360,10 @@ function pickOption(j){
 function testResult(){
   const s=session,ok=s.q.filter(c=>c.opts[c.pick]===c.it.a).length,bad=s.q.filter(c=>c.opts[c.pick]!==c.it.a);
   view.innerHTML=`<div class="card"><div class="big num">${ok}/${s.q.length}</div><h2 style="margin-top:10px">${ok===s.q.length?'¡Pleno!':ok/s.q.length>=.7?'Muy bien':'Vas avanzando'}</h2>
-  <p>${bad.length?`Has fallado ${bad.length}. Repásalas ahora, mientras la explicación está fresca: es cuando más se aprende.`:'Todas correctas. Prueba con otro tema o con el modo examen.'}</p>
+  <p>${bad.length?`Has fallado ${bad.length}. Repásalas ahora, mientras la explicación está fresca: es cuando más se aprende.`:'Todas correctas. Prueba con otro tema o con más preguntas por sesión.'}</p>
   <div class="actions">${bad.length?`<button class="btn r0" data-act="retryBad">Repetir las falladas</button>`:''}<button class="btn pen" data-act="again">Otro test</button></div></div>`;
   session.bad=bad.map(c=>c.it);
 }
-function examResult(){
-  const s=session,pen=+ls.get('ax.pen','0.3333');
-  let ok=0,ko=0,bl=0;
-  for(const c of s.q){if(c.pick===null||c.pick===-1)bl++;else if(c.opts[c.pick]===c.it.a){ok++;rate(c.it,2)}else{ko++;rate(c.it,0)}}
-  const net=ok-ko*pen,mark=Math.max(0,net)/s.q.length*10;
-  view.innerHTML=`<div class="card" style="max-width:980px"><div class="meta"><span>Resultado del examen</span><span>Penalización: ${pen?'−'+(pen===0.3333?'1/3':pen===0.25?'1/4':'1/2'):'ninguna'} por fallo</span></div>
-  <div class="grid2" style="align-items:end"><div><div class="big num">${mark.toFixed(2).replace('.',',')}</div><p class="note">nota sobre 10 · netas ${net.toFixed(2).replace('.',',')}</p></div>
-  <div><p><b class="num">${ok}</b> aciertos · <b class="num">${ko}</b> fallos · <b class="num">${bl}</b> en blanco</p></div></div>
-  <h3 style="margin:20px 0 8px">Revisión</h3>
-  <table class="stack"><thead><tr><th>Pregunta</th><th>Tu respuesta</th><th>Correcta</th></tr></thead><tbody>
-  ${s.q.map(c=>{const mine=c.pick===null||c.pick===-1?'En blanco':c.opts[c.pick];const good=mine===c.it.a;
-    return `<tr><td>${esc(c.it.q)}${c.it.e?`<details><summary>Explicación</summary>${esc(c.it.e)}</details>`:''}</td><td style="color:var(${good?'--ok':'--red'})">${esc(mine)}</td><td>${esc(c.it.a)}</td></tr>`}).join('')}
-  </tbody></table>
-  <div class="actions"><button class="btn pen" data-act="again">Nuevo examen</button></div></div>`;
-}
-
 /* PROGRESO */
 function progressView(){
   const rows=bank.tabs.map(t=>{const c={new:0,learn:0,done:0};t.items.forEach(i=>c[status(i)]++);return {t,c,n:t.items.length}});
@@ -418,7 +401,7 @@ function dataView(){
   <div class="panel" style="margin-top:18px"><h3>Cómo debe estar tu hoja</h3>
    <table class="stack"><thead><tr><th>Pregunta</th><th>Fallo</th><th>Respuesta correcta</th><th>Explicacion</th></tr></thead>
    <tbody><tr><td>¿Cuántos artículos tiene la CE?</td><td>166</td><td>169</td><td>Además tiene disposiciones…</td></tr></tbody></table>
-   <p class="note">La primera fila son los títulos. <b>Fallo</b> es la respuesta equivocada típica: la página la usa como opción trampa en los tests y la muestra tachada al estudiar. Las filas sin pregunta o sin respuesta correcta se ignoran.</p>
+   <p class="note">La primera fila son los títulos. <b>Fallo</b> es la respuesta equivocada típica: la página la usa como opción trampa en los tests y la muestra tachada al estudiar. Las filas sin pregunta o sin respuesta correcta se ignoran. Si añades una columna <b>Explicacion facil</b>, su texto se mostrará al pulsar “Explícamelo más fácil”; si no, se usa la explicación sencilla ya preparada para cada pregunta.</p>
    <p class="note">Ahora mismo: ${bank.source==='demo'?'temario de ejemplo (10 preguntas).':`${allItems().length} preguntas en ${bank.tabs.length} temas${bank.at?`, cargadas el ${new Date(bank.at).toLocaleString('es-ES')}`:''}.`}
    Tu progreso se guarda en este navegador: si cambias de ordenador o de móvil, empezará de cero.</p></div>`;
   const drop=$('#drop'),file=$('#file');
@@ -447,25 +430,10 @@ async function importSheets(){
 }
 /* Explícamelo más fácil */
 function showEasy(t){const el=$('#easy');if(el)el.innerHTML=`<div class="lbl">Explicado fácil</div><div class="easy">${esc(t)}</div>`}
-async function explainEasy(it,btn){
-  btn.disabled=true;btn.textContent='Pensando…';
-  const prompt=`Eres un profesor paciente que prepara oposiciones de Administración en España. Explica esta pregunta de examen a alguien que NUNCA ha estudiado derecho ni administración.
-Pregunta: ${it.q}
-Respuesta correcta: ${it.a}
-${it.f?`Respuesta errónea típica (la trampa): ${it.f}\n`:''}${it.e?`Explicación del temario: ${it.e}\n`:''}
-Escribe en español, en texto plano sin markdown, máximo 120 palabras:
-1) Qué significa la pregunta, con palabras de la vida diaria (explica cualquier término técnico).
-2) Por qué la respuesta correcta es esa, con un ejemplo cotidiano.
-${it.f?'3) Por qué es fácil confundirse con la trampa.\n':''}Termina con una línea que empiece por "Truco para recordarlo:" con una regla mnemotécnica breve.
-No inventes datos legales que no estén en la pregunta o la explicación.`;
-  try{const r=await sample(prompt,{onText:({text})=>showEasy(text)});easyCache[it.k]=r.text;ls.set('ax.easy',easyCache);showEasy(r.text);btn.remove()}
-  catch(e){btn.disabled=false;btn.textContent='Explícamelo más fácil';
-    if(e?.code==='not_granted'){btn.remove();return}
-    const el=$('#easy');if(el)el.innerHTML=`<div class="msg err">${e?.code==='rate_limited'?'Demasiadas peticiones seguidas. Espera un poco.':'No se pudo generar la explicación ahora.'}</div>`}
-}
+function explainEasy(it,btn){showEasy(easyFor(it));btn.closest('.actions')?.querySelectorAll('[data-act=easy]').forEach(b=>b.remove())}
 
 /* ---------- Navegación ---------- */
-const ROUTES={aprender:learnView,test:()=>testView('test'),examen:()=>testView('exam'),progreso:progressView,datos:dataView};
+const ROUTES={aprender:learnView,test:()=>testView('test'),progreso:progressView,datos:dataView};
 function route(){
   const h=location.hash.slice(1);const r=ROUTES[h]?h:'aprender';
   document.querySelectorAll('#modes a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+r));
@@ -473,7 +441,7 @@ function route(){
   if(session&&session.mode!==curMode())session=null;
   ROUTES[r]();
 }
-const curMode=()=>({aprender:'learn',test:'test',examen:'exam'})[ROUTES[location.hash.slice(1)]?location.hash.slice(1):'aprender'];
+const curMode=()=>({aprender:'learn',test:'test'})[ROUTES[location.hash.slice(1)]?location.hash.slice(1):'aprender'];
 window.addEventListener('hashchange',route);
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-t],[data-act],[data-g],[data-o]');if(!t)return;
@@ -484,7 +452,6 @@ document.addEventListener('click',e=>{
   if(a==='show'){s.shown=true;learnView()}
   else if(a==='again'){session=null;route()}
   else if(a==='next'){s.i++;testView(s.mode)}
-  else if(a==='blank'){s.q[s.i].pick=-1;s.i++;testView(s.mode)}
   else if(a==='retryBad'){startTest('test',shuffle(s.bad));testView('test')}
   else if(a==='drillWorst'){startTest('test',shuffle(s.worst));location.hash='test'}
   else if(a==='easy'){const it=s.mode==='learn'?s.q[s.i]:s.q[s.i].it;explainEasy(it,t)}
@@ -495,14 +462,13 @@ $('#dlgNo').onclick=()=>$('#dlg').classList.remove('on');
 $('#dlgOk').onclick=()=>{P={};ls.set('ax.progress',P);saveProgress();$('#dlg').classList.remove('on');route()};
 document.addEventListener('change',e=>{
   if(e.target.id==='n'){ls.set('ax.n',+e.target.value);session=null;route()}
-  if(e.target.id==='pen'){ls.set('ax.pen',e.target.value)}
 });
 document.addEventListener('keydown',e=>{
   if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||!session)return;
   if(session.mode==='learn'){
     if(e.key===' '&&!session.shown){e.preventDefault();session.shown=true;learnView()}
     else if(session.shown&&'123'.includes(e.key))gradeLearn(+e.key-1);
-  }else if(session.mode==='test'||session.mode==='exam'){
+  }else if(session.mode==='test'){
     const k='abcd'.indexOf(e.key.toLowerCase());const cur=session.q[session.i];if(!cur)return;
     if(k>=0&&k<cur.opts.length&&!(session.mode==='test'&&cur.pick!==null))pickOption(k);
     else if(e.key==='Enter'&&cur.pick!==null){session.i++;testView(session.mode)}
@@ -512,6 +478,7 @@ document.addEventListener('keydown',e=>{
 /* ---------- Arranque: muestra lo guardado y actualiza desde la hoja ---------- */
 bank=prep(ls.get('ax.bank',null)||structuredClone(DEMO));
 renderTemas();route();
+fetch('easy.json',{cache:'no-cache'}).then(r=>r.ok?r.json():[]).then(j=>{if(Array.isArray(j)){EASY=j;if(!session||!session.i)route()}}).catch(()=>{});
 loadFromSheets(ls.get('ax.sheet','')||DEFAULT_SHEET,tabNames(),()=>{}).then(b=>{
   b.at=Date.now();ls.set('ax.bank',b);
   const keep=session&&session.mode!=='progress'&&(session.i>0||session.shown);
