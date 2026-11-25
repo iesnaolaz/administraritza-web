@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Administraritza · Estudio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+<style>
+/* VOICE: un compañero de estudio paciente y claro; nada de jerga sin explicar.
+   IDEA: la ficha de apuntes del opositor, con la respuesta subrayada en fosforito y el fallo tachado en boli rojo.
+   PICTURE: la propia ficha grande en el centro: pregunta, respuesta subrayada, trampa tachada, explicación.
+   COLOUR and TYPE: papel blanco, tinta casi negra, azul bolígrafo como apoyo, amarillo fosforito como acento; Archivo para títulos, Atkinson Hyperlegible para leer.
+   LAYOUT: barra de temas y modos arriba, ficha centrada a 760px, controles grandes debajo; en móvil todo en una columna. */
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f5f8,#101217);--paper:light-dark(#ffffff,#191c23);--ink:light-dark(#16181d,#eceef3);--mute:light-dark(#5b6170,#a3a9b8);
+--line:light-dark(#dfe2ea,#2b303b);--pen:light-dark(#2448d8,#7d9bff);--penbg:light-dark(#e8edff,#1d2647);
+--hl:light-dark(#ffe94d,#ffe94d);--hlink:#16181d;--red:light-dark(#d32f1f,#ff7466);--redbg:light-dark(#fdecea,#3a1d1b);
+--ok:light-dark(#127a3e,#5fd38f);--okbg:light-dark(#e5f6ec,#16301f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,system-ui,sans-serif;line-height:1.1;margin:0;text-wrap:balance}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--pen);outline-offset:2px}
+.top{background:var(--pen);color:#fff;padding:14px max(4vw,16px) 0}
+.top .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;max-width:1100px;margin:0 auto}
+.brand{font-family:Archivo;font-weight:800;font-size:22px;margin-right:auto}
+.brand small{font-weight:500;opacity:.8;font-size:14px;margin-left:8px}
+.src{font-size:13px;opacity:.9}
+nav.modes{display:flex;gap:4px;max-width:1100px;margin:12px auto 0;overflow-x:auto}
+nav.modes a{flex:none;color:#fff;text-decoration:none;padding:10px 16px;border-radius:10px 10px 0 0;font-weight:700;opacity:.85;min-height:44px}
+nav.modes a[aria-current]{background:var(--bg);color:var(--ink);opacity:1}
+main{max-width:1100px;margin:0 auto;padding:20px max(4vw,16px) 60px}
+.temas{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:18px}
+.chip{flex:none;border:1.5px solid var(--line);background:var(--paper);border-radius:999px;padding:8px 14px;min-height:40px;font-size:15px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.chip b{font-weight:400;opacity:.65;margin-left:6px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:clamp(20px,4vw,40px);box-shadow:0 1px 0 var(--line),0 18px 40px -28px rgba(20,30,80,.35);max-width:780px;margin:0 auto}
+.meta{display:flex;justify-content:space-between;gap:10px;font-size:14px;color:var(--mute);margin-bottom:14px;flex-wrap:wrap}
+.bar{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin-bottom:22px}
+.bar i{display:block;height:100%;background:var(--pen);transition:width .3s}
+.q{font-family:Archivo;font-weight:700;font-size:clamp(22px,3.2vw,30px);line-height:1.25;margin:0 0 22px}
+.hint{color:var(--mute);font-style:italic;margin:0 0 20px}
+.lbl{font-size:13px;font-weight:700;color:var(--mute);margin:18px 0 4px}
+.ans{font-size:20px;font-weight:700}
+.ans mark{background:linear-gradient(transparent 12%,var(--hl) 12%,var(--hl) 88%,transparent 88%);color:var(--hlink);padding:0 4px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.trap{color:var(--red);font-size:17px}
+.trap s{text-decoration-thickness:2px}
+.expl{background:var(--penbg);border-radius:12px;padding:14px 16px;margin-top:6px;white-space:pre-wrap}
+.easy{border-left:4px solid var(--hl);background:light-dark(#fffbe0,#2a2714);border-radius:0 12px 12px 0;padding:14px 16px;margin-top:12px;white-space:pre-wrap}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:26px}
+.btn{border:0;border-radius:12px;padding:12px 18px;min-height:48px;font-weight:700;background:var(--ink);color:var(--paper)}
+.btn.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+.btn.pen{background:var(--pen);color:#fff}
+.btn.r0{background:var(--red);color:#fff}.btn.r1{background:#e8a317;color:#16181d}.btn.r2{background:var(--ok);color:#fff}
+.btn:disabled{opacity:.45;cursor:default}
+.btn kbd{font:12px system-ui;opacity:.7;margin-left:6px}
+.grow{flex:1 1 160px}
+.opts{display:grid;gap:10px}
+.opt{display:flex;gap:12px;align-items:flex-start;text-align:left;width:100%;border:1.5px solid var(--line);background:var(--paper);border-radius:12px;padding:14px 16px;min-height:52px;font-size:17px}
+.opt span.k{flex:none;width:28px;height:28px;border-radius:8px;border:1.5px solid var(--line);display:grid;place-items:center;font-weight:700;font-size:14px}
+.opt:hover:not(:disabled){border-color:var(--pen)}
+.opt.sel{border-color:var(--pen);background:var(--penbg)}
+.opt.good{border-color:var(--ok);background:var(--okbg)}
+.opt.bad{border-color:var(--red);background:var(--redbg)}
+.opt:disabled{cursor:default}
+.fb{font-weight:700;font-size:19px;margin:18px 0 6px}
+.fb.good{color:var(--ok)}.fb.bad{color:var(--red)}
+.empty{text-align:center;color:var(--mute);padding:30px 0}
+.setup{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin-bottom:18px;max-width:780px;margin-inline:auto}
+.setup label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+select,input[type=text],input[type=url]{border:1.5px solid var(--line);background:var(--paper);border-radius:10px;padding:10px 12px;min-height:46px;font-size:16px}
+.big{font-family:Archivo;font-weight:800;font-size:clamp(44px,8vw,72px);line-height:1}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:20px}
+.panel h3{font-size:19px;margin-bottom:10px}
+.prow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:10px 0;border-top:1px solid var(--line)}
+.prow:first-of-type{border-top:0}
+.stack3{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line);grid-column:1/-1}
+.stack3 i{display:block;height:100%}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:14px;color:var(--mute);margin:6px 0 10px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.note{font-size:14px;color:var(--mute)}
+.msg{border-radius:10px;padding:10px 14px;margin-top:12px;font-size:15px}
+.msg.err{background:var(--redbg);color:var(--red)}.msg.ok{background:var(--okbg);color:var(--ok)}.msg.info{background:var(--penbg)}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center}
+.drop.over{border-color:var(--pen);background:var(--penbg)}
+ol.steps{padding-left:22px;margin:8px 0}ol.steps li{margin:4px 0}
+code{background:var(--penbg);padding:1px 6px;border-radius:6px;font-size:.92em;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute)}
+details summary{cursor:pointer;font-weight:700;min-height:32px}
+.dialog{position:fixed;inset:0;background:rgba(10,12,20,.5);display:none;place-items:center;padding:16px;z-index:9}
+.dialog.on{display:grid}
+.dialog .card{max-width:440px}
+@media(max-width:600px){body{font-size:16px}.brand small{display:none}.card{border-radius:14px}.actions .btn{flex:1 1 100%}
+table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mute);font-size:12px}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="row">
+    <div class="brand">Administraritza<small>preparar oposiciones, pregunta a pregunta</small></div>
+    <div class="src" id="src">Cargando temario…</div>
+  </div>
+  <nav class="modes" id="modes">
+    <a href="#aprender">Aprender</a>
+    <a href="#test">Test</a>
+    <a href="#examen">Examen</a>
+    <a href="#progreso">Progreso</a>
+    <a href="#datos">Mis datos</a>
+  </nav>
+</header>
+<main>
+  <div class="temas" id="temas" role="group" aria-label="Temas"></div>
+  <section id="view"></section>
+</main>
+<div class="dialog" id="dlg"><div class="card"><p id="dlgText"></p><div class="actions"><button class="btn r0" id="dlgOk">Sí, borrar</button><button class="btn ghost" id="dlgNo">Cancelar</button></div></div></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').trim();
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const hash=s=>{let h=5381;for(const c of s)h=(h*33+c.charCodeAt(0))>>>0;return h.toString(36)};
+const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const DAY=864e5, INTERVAL=[0,0,1,3,7,16];
+const GS='Google Sheets';
+const DEFAULT_SHEET='https://docs.google.com/spreadsheets/d/18HEShHtDG5zWRrYePtP0KbDCOeTGvCr54XApNa520gQ/edit?usp=sharing';
+
+/* Temario de ejemplo: se sustituye en cuanto cargas tu hoja */
+const DEMO={source:'demo',tabs:[
+ {name:'Constitución (ejemplo)',qs:[
+  ['¿Cuántos artículos tiene la Constitución Española de 1978?','166','169','La Constitución tiene 169 artículos. Además tiene disposiciones adicionales, transitorias, una derogatoria y una final, pero esas no se cuentan como artículos.'],
+  ['Según el artículo 1.3 de la Constitución, ¿cuál es la forma política del Estado español?','República parlamentaria','Monarquía parlamentaria','El Rey es el Jefe del Estado, pero quien gobierna es el Gobierno, que responde ante el Parlamento (las Cortes). Por eso es una monarquía "parlamentaria".'],
+  ['Según el artículo 12 de la Constitución, ¿a qué edad son mayores de edad los españoles?','21 años','18 años','La mayoría de edad son los 18 años. A partir de ahí se puede votar y firmar contratos sin permiso de los padres.'],
+  ['¿Qué artículo de la Constitución reconoce el derecho a la educación?','Artículo 28','Artículo 27','El artículo 27 trata de la educación. El 28, justo el siguiente, trata de la libertad sindical y del derecho de huelga: por eso es fácil confundirlos.'],
+  ['Según el artículo 1.2 de la Constitución, ¿en quién reside la soberanía nacional?','En las Cortes Generales','En el pueblo español','La soberanía (el poder de decidir en última instancia) es del pueblo español. Las Cortes representan al pueblo, pero no son su dueño.']]},
+ {name:'Ley 39/2015 (ejemplo)',qs:[
+  ['Si la norma de un procedimiento no fija plazo máximo para resolver, ¿cuál es ese plazo según la Ley 39/2015?','6 meses','3 meses','Artículo 21.3: si la norma no dice nada, la Administración tiene 3 meses para resolver. Los 6 meses son el máximo que puede fijar una norma con rango reglamentario.'],
+  ['En los procedimientos iniciados a solicitud del interesado, ¿qué sentido tiene, como regla general, el silencio administrativo?','Desestimatorio','Estimatorio','Artículo 24.1: si pides algo y la Administración no contesta a tiempo, como regla general se entiende que te dice que sí. Hay excepciones que la ley enumera.'],
+  ['Cuando un plazo se señala por días, ¿qué días se excluyen del cómputo?','Solo domingos y festivos','Sábados, domingos y festivos','Artículo 30.2: los plazos por días se cuentan en días hábiles, y desde la Ley 39/2015 el sábado es inhábil, igual que domingos y festivos.'],
+  ['¿Qué plazo hay para interponer el recurso de alzada contra un acto expreso?','3 meses','1 mes','Artículo 122.1: un mes si el acto es expreso. El número 3 aparece en el mismo artículo, pero es el plazo que tiene la Administración para resolver el recurso.'],
+  ['¿Qué plazo tiene la Administración para resolver y notificar el recurso potestativo de reposición?','3 meses','1 mes','Artículo 124.2: un mes. No lo confundas con la alzada, que se resuelve en 3 meses.']]}
+]};
+
+let bank=null, P=ls.get('ax.progress',{}), easyCache=ls.get('ax.easy',{});
+let tema=ls.get('ax.tema','*');
+const sample=null;
+let session=null;
+
+function prep(b){
+  for(const t of b.tabs){t.items=t.qs.map(r=>({q:r[0],f:r[1]||'',a:r[2],e:r[3]||'',tab:t.name,k:hash(t.name+'|'+r[0])}))}
+  return b;
+}
+const scope=()=>bank.tabs.filter(t=>tema==='*'||t.name===tema).flatMap(t=>t.items);
+const allItems=()=>bank.tabs.flatMap(t=>t.items);
+
+/* ---------- Progreso (repetición espaciada tipo Leitner) ---------- */
+function rate(it,grade){
+  const p=P[it.k]||{b:0,d:0,s:0,w:0,r:0}; const now=Date.now();
+  p.s++;
+  if(grade===0){p.b=1;p.d=now;p.w++}
+  else if(grade===1){p.b=Math.max(1,p.b);p.d=now+(p.b<=1?0:INTERVAL[p.b]*DAY/2)}
+  else{p.b=Math.min(5,p.b+1);p.d=now+INTERVAL[p.b]*DAY;p.r++}
+  P[it.k]=p; ls.set('ax.progress',P); saveProgress();
+}
+const status=it=>{const p=P[it.k];if(!p||!p.b)return'new';return p.b>=4?'done':'learn'};
+let saveT=null, saving=false, saveAgain=false;
+function saveProgress(){
+  return; clearTimeout(saveT);
+  saveT=setTimeout(async function go(){
+    if(saving){saveAgain=true;return} saving=true;
+    try{await db.doc(`data/users/${uid}/progress`).set({p:P,at:Date.now()})}catch(e){}
+    saving=false; if(saveAgain){saveAgain=false;go()}
+  },1500);
+}
+
+/* ---------- Leer filas de una pestaña ---------- */
+function rowsToQs(rows){
+  rows=rows.map(r=>(r||[]).map(c=>String(c??'').trim()));
+  let h=-1,map={q:0,f:1,a:2,e:3};
+  for(let i=0;i<Math.min(6,rows.length);i++){
+    const n=rows[i].map(norm);
+    if(n.some(c=>c.startsWith('pregunta'))){
+      h=i;const f=t=>n.findIndex(t);
+      map.q=f(c=>c.startsWith('pregunta'));
+      const fa=f(c=>c.includes('correct'));map.a=fa>=0?fa:f(c=>c.startsWith('respuesta'));
+      map.f=f(c=>c.startsWith('fallo')||c.includes('incorrect')||c.includes('erronea'));
+      map.e=f(c=>c.startsWith('explic'));
+      break;
+    }
+  }
+  const clean=s=>String(s||'').replace(/^\s*[A-Da-d][.)]\s+/,'').trim();
+  return rows.slice(h+1).map(r=>[r[map.q],clean(map.f>=0?r[map.f]:''),clean(r[map.a]),map.e>=0?r[map.e]:'']).filter(r=>r[0]&&r[2]);
+}
+function parseCSV(txt){
+  const sep=(txt.split('\n')[0].match(/;/g)||[]).length>(txt.split('\n')[0].match(/,/g)||[]).length?';':(txt.includes('\t')?'\t':',');
+  const out=[];let row=[],cur='',q=false;
+  for(let i=0;i<txt.length;i++){const c=txt[i];
+    if(q){if(c==='"'){if(txt[i+1]==='"'){cur+='"';i++}else q=false}else cur+=c}
+    else if(c==='"')q=true; else if(c===sep){row.push(cur);cur=''}
+    else if(c==='\n'){row.push(cur);out.push(row);row=[];cur=''} else if(c!=='\r')cur+=c}
+  if(cur||row.length){row.push(cur);out.push(row)} return out;
+}
+
+/* ---------- Guardar / cargar el temario ---------- */
+async function storeBank(b){ls.set('ax.bank',b);return 'local'}
+
+/* ---------- Google Sheets: lectura directa de la hoja pública ---------- */
+const DEFAULT_TABS=['Tema13 Titulo I(Ley39)','Tema14 Titulo II(Ley39)','Tema15 Titulo III(Ley39)','Tema16 Titulo IV(Ley39)','BATERIA DE PREGUNTAS'];
+const sheetId=url=>(String(url).match(/\/d\/([\w-]+)/)||[])[1]||(/^[\w-]{20,}$/.test(String(url).trim())?String(url).trim():null);
+function gviz(id,sheet){return new Promise((res,rej)=>{
+  const cb='__gv'+Math.random().toString(36).slice(2);const s=document.createElement('script');
+  const clean=()=>{clearTimeout(t);try{delete window[cb]}catch(e){}s.remove()};
+  const t=setTimeout(()=>{clean();rej({msg:`La pestaña “${sheet}” no responde.`})},20000);
+  window[cb]=r=>{clean();if(!r||r.status==='error')rej({msg:`Pestaña “${sheet}”: ${r?.errors?.[0]?.detailed_message||r?.errors?.[0]?.message||'error de Google'}`});else res(r.table)};
+  s.onerror=()=>{clean();rej({msg:'No se pudo conectar con Google Sheets. Comprueba que la hoja está compartida como “Cualquier persona con el enlace”.'})};
+  s.src=`https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:json;responseHandler:${cb}&headers=1&sheet=${encodeURIComponent(sheet)}`;
+  document.head.appendChild(s);
+})}
+const cell=c=>c==null||c.v==null?'':(typeof c.v==='string'?c.v:(c.f??String(c.v)));
+async function loadFromSheets(url,tabs,say){
+  const id=sheetId(url);
+  if(!id)throw {msg:'Ese enlace no parece de Google Sheets. Debe parecerse a https://docs.google.com/spreadsheets/d/…'};
+  const out=[],skipped=[];
+  for(const [i,t] of tabs.entries()){
+    say(`Leyendo pestaña ${i+1} de ${tabs.length}: ${t}`);
+    const tb=await gviz(id,t);
+    const rows=[(tb.cols||[]).map(c=>c.label||''),...(tb.rows||[]).map(r=>(r.c||[]).map(cell))];
+    const qs=rowsToQs(rows); if(qs.length)out.push({name:t,qs});else skipped.push(t);
+  }
+  if(!out.length)throw {msg:'No he encontrado preguntas. Revisa los nombres de las pestañas y que tengan las columnas Pregunta, Fallo, Respuesta correcta, Explicacion.'};
+  return {source:'google',sheet:url,tabNames:tabs,tabs:out,skipped};
+}
+async function loadFromFile(file){
+  const name=file.name.toLowerCase();
+  if(name.endsWith('.csv')||name.endsWith('.tsv')||name.endsWith('.txt')){
+    const qs=rowsToQs(parseCSV(await file.text()));
+    return {source:'archivo',tabs:[{name:file.name.replace(/\.\w+$/,''),qs}]};
+  }
+  if(!window.XLSX)throw {msg:'El lector de Excel aún no ha cargado. Espera un segundo y vuelve a intentarlo.'};
+  const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});
+  const tabs=wb.SheetNames.map(n=>({name:n,qs:rowsToQs(XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:''}))})).filter(t=>t.qs.length);
+  if(!tabs.length)throw {msg:'No he encontrado preguntas. Revisa que las columnas sean: Pregunta, Fallo, Respuesta correcta, Explicación.'};
+  return {source:'archivo',tabs};
+}
+
+/* ---------- Vistas ---------- */
+const view=$('#view');
+function renderTemas(){
+  const chips=[['*','Todos los temas',allItems().length],...bank.tabs.map(t=>[t.name,t.name,t.items.length])];
+  if(tema!=='*'&&!bank.tabs.some(t=>t.name===tema))tema='*';
+  $('#temas').innerHTML=chips.map(([v,l,n])=>`<button class="chip" data-t="${esc(v)}" aria-pressed="${v===tema}">${esc(l)}<b>${n}</b></button>`).join('');
+  const s=bank.source==='demo'?'Cargando tu hoja…':`${bank.tabs.length} temas · ${allItems().length} preguntas`+(bank.from==='shared'?' · compartido':'');
+  $('#src').textContent=s;
+}
+function setupBar(extra=''){
+  return `<div class="setup"><label>Preguntas por sesión<select id="n">${[10,20,30,50,100].map(n=>`<option ${n==(ls.get('ax.n',10))?'selected':''}>${n}</option>`).join('')}<option value="9999" ${ls.get('ax.n',10)==9999?'selected':''}>Todas</option></select></label>${extra}</div>`;
+}
+const N=()=>+ls.get('ax.n',10);
+
+/* APRENDER */
+function startLearn(){
+  const items=scope(),now=Date.now();
+  const due=items.filter(i=>P[i.k]?.b&&P[i.k].d<=now).sort((a,b)=>P[a.k].b-P[b.k].b);
+  const fresh=shuffle(items.filter(i=>!P[i.k]?.b));
+  const q=[...due,...fresh].slice(0,N());
+  session={mode:'learn',q,i:0,shown:false,total:q.length,done:0};
+}
+function learnView(){
+  if(!session||session.mode!=='learn')startLearn();
+  const s=session,it=s.q[s.i];
+  if(!it){
+    const next=scope().filter(i=>P[i.k]?.b).map(i=>P[i.k].d).filter(d=>d>Date.now()).sort((a,b)=>a-b)[0];
+    view.innerHTML=setupBar()+`<div class="card"><h2>${s.total?'¡Sesión terminada!':'Nada pendiente en este tema'}</h2>
+    <p>${s.total?`Has repasado ${s.total} preguntas. Lo que no sabías volverá a salir pronto; lo que sabías, dentro de unos días.`:'Has visto todas las preguntas y ninguna toca repasar hoy.'}
+    ${next?` El próximo repaso toca el ${new Date(next).toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'})}.`:''}</p>
+    <div class="actions"><button class="btn pen" data-act="again">Otra sesión</button><a class="btn ghost" href="#test" style="text-decoration:none;display:inline-grid;place-items:center">Ponerme a prueba</a></div></div>`;
+    return;
+  }
+  const p=P[it.k];
+  const demo=bank.source==='demo'?`<div class="msg info" style="max-width:780px;margin:0 auto 14px">Estás viendo 10 preguntas de ejemplo. <a href="#datos" style="color:var(--pen);font-weight:700">Carga tu hoja de cálculo</a> para estudiar tu temario.</div>`:'';
+  view.innerHTML=setupBar()+demo+`<article class="card">
+   <div class="meta"><span>${esc(it.tab)}</span><span class="num">${s.done+1} de ${s.total}${p?.b?` · caja ${p.b} de 5`:' · nueva'}</span></div>
+   <div class="bar"><i style="width:${s.done/s.total*100}%"></i></div>
+   <p class="q">${esc(it.q)}</p>
+   ${s.shown?`
+     <div class="lbl">Respuesta correcta</div><div class="ans"><mark>${esc(it.a)}</mark></div>
+     ${it.f?`<div class="lbl">Cuidado con la trampa</div><div class="trap"><s>${esc(it.f)}</s> — esta es la respuesta equivocada que más se confunde</div>`:''}
+     ${it.e?`<div class="lbl">Por qué</div><div class="expl">${esc(it.e)}</div>`:''}
+     <div id="easy"></div>
+     ${sample?`<div class="actions" style="margin-top:12px"><button class="btn ghost" data-act="easy">Explícamelo más fácil</button></div>`:''}
+     <div class="lbl" style="margin-top:24px">¿La sabías?</div>
+     <div class="actions" style="margin-top:6px">
+       <button class="btn r0 grow" data-g="0">No la sabía<kbd>1</kbd></button>
+       <button class="btn r1 grow" data-g="1">Dudé<kbd>2</kbd></button>
+       <button class="btn r2 grow" data-g="2">La sabía<kbd>3</kbd></button></div>`
+   :`<p class="hint">Piensa tu respuesta antes de mirar. Intentar recordar, aunque falles, es lo que fija la memoria.</p>
+     <div class="actions"><button class="btn pen grow" data-act="show">Ver respuesta<kbd>espacio</kbd></button></div>`}
+  </article>`;
+  if(s.shown&&easyCache[it.k])showEasy(easyCache[it.k]);
+}
+function gradeLearn(g){
+  const s=session,it=s.q[s.i];rate(it,g);
+  if(g===0){s.q.splice(Math.min(s.i+4,s.q.length),0,it);s.total++}
+  s.i++;s.done++;s.shown=false;learnView();
+}
+
+/* TEST y EXAMEN */
+function options(it,pool){
+  const isNum=/\d/.test(it.a);
+  const others=shuffle(pool.filter(o=>o.a&&norm(o.a)!==norm(it.a)&&norm(o.a)!==norm(it.f)));
+  const similar=others.filter(o=>/\d/.test(o.a)===isNum);
+  const picks=[];
+  if(it.f)picks.push(it.f);
+  for(const o of [...similar,...others]){if(picks.length>=3)break;if(!picks.some(x=>norm(x)===norm(o.a)))picks.push(o.a)}
+  return shuffle([it.a,...picks]);
+}
+function startTest(mode,list){
+  const pool=scope(),items=list||shuffle(pool).slice(0,N());
+  session={mode,q:items.map(it=>({it,opts:options(it,allItems().filter(o=>o.tab===it.tab).length>3?allItems().filter(o=>o.tab===it.tab):allItems()),pick:null})),i:0};
+}
+function testView(mode){
+  if(!session||session.mode!==mode)startTest(mode);
+  const s=session,cur=s.q[s.i];
+  const pen=ls.get('ax.pen','0.3333');
+  const extra=mode==='exam'?`<label>Penalización por fallo<select id="pen">${[['0','Sin penalización'],['0.3333','−1/3 de acierto'],['0.25','−1/4 de acierto'],['0.5','−1/2 de acierto']].map(([v,l])=>`<option value="${v}" ${v===pen?'selected':''}>${l}</option>`).join('')}</select></label>`:'';
+  if(!cur){return mode==='exam'?examResult():testResult()}
+  const it=cur.it,answered=cur.pick!==null&&mode==='test';
+  view.innerHTML=setupBar(extra)+`<article class="card">
+   <div class="meta"><span>${esc(it.tab)}</span><span class="num">${s.i+1} de ${s.q.length}</span></div>
+   <div class="bar"><i style="width:${s.i/s.q.length*100}%"></i></div>
+   <p class="q">${esc(it.q)}</p>
+   <div class="opts">${cur.opts.map((o,j)=>{
+     let c='';if(answered){if(o===it.a)c='good';else if(j===cur.pick)c='bad'}else if(j===cur.pick)c='sel';
+     return `<button class="opt ${c}" data-o="${j}" ${answered?'disabled':''}><span class="k">${'ABCD'[j]}</span><span>${esc(o)}</span></button>`}).join('')}</div>
+   ${answered?`
+     <p class="fb ${cur.opts[cur.pick]===it.a?'good':'bad'}">${cur.opts[cur.pick]===it.a?'¡Correcto!':'No es esa. La correcta es: '+esc(it.a)}</p>
+     ${it.e?`<div class="expl">${esc(it.e)}</div>`:''}
+     <div id="easy"></div>
+     <div class="actions">${sample?`<button class="btn ghost" data-act="easy">Explícamelo más fácil</button>`:''}<button class="btn pen grow" data-act="next">Siguiente<kbd>intro</kbd></button></div>`
+   :mode==='exam'?`<div class="actions"><button class="btn ghost" data-act="blank">Dejar en blanco</button><button class="btn pen grow" data-act="next" ${cur.pick===null?'disabled':''}>${s.i+1===s.q.length?'Terminar examen':'Siguiente'}</button></div>
+     <p class="note">En el examen no ves si aciertas hasta el final, como en la prueba real. Si no lo tienes claro, dejarla en blanco no resta.</p>`:''}
+  </article>`;
+  if(answered&&easyCache[it.k])showEasy(easyCache[it.k]);
+}
+function pickOption(j){
+  const s=session,cur=s.q[s.i];
+  if(s.mode==='test'){if(cur.pick!==null)return;cur.pick=j;rate(cur.it,cur.opts[j]===cur.it.a?2:0)}
+  else cur.pick=j;
+  testView(s.mode);
+}
+function testResult(){
+  const s=session,ok=s.q.filter(c=>c.opts[c.pick]===c.it.a).length,bad=s.q.filter(c=>c.opts[c.pick]!==c.it.a);
+  view.innerHTML=`<div class="card"><div class="big num">${ok}/${s.q.length}</div><h2 style="margin-top:10px">${ok===s.q.length?'¡Pleno!':ok/s.q.length>=.7?'Muy bien':'Vas avanzando'}</h2>
+  <p>${bad.length?`Has fallado ${bad.length}. Repásalas ahora, mientras la explicación está fresca: es cuando más se aprende.`:'Todas correctas. Prueba con otro tema o con el modo examen.'}</p>
+  <div class="actions">${bad.length?`<button class="btn r0" data-act="retryBad">Repetir las falladas</button>`:''}<button class="btn pen" data-act="again">Otro test</button></div></div>`;
+  session.bad=bad.map(c=>c.it);
+}
+function examResult(){
+  const s=session,pen=+ls.get('ax.pen','0.3333');
+  let ok=0,ko=0,bl=0;
+  for(const c of s.q){if(c.pick===null||c.pick===-1)bl++;else if(c.opts[c.pick]===c.it.a){ok++;rate(c.it,2)}else{ko++;rate(c.it,0)}}
+  const net=ok-ko*pen,mark=Math.max(0,net)/s.q.length*10;
+  view.innerHTML=`<div class="card" style="max-width:980px"><div class="meta"><span>Resultado del examen</span><span>Penalización: ${pen?'−'+(pen===0.3333?'1/3':pen===0.25?'1/4':'1/2'):'ninguna'} por fallo</span></div>
+  <div class="grid2" style="align-items:end"><div><div class="big num">${mark.toFixed(2).replace('.',',')}</div><p class="note">nota sobre 10 · netas ${net.toFixed(2).replace('.',',')}</p></div>
+  <div><p><b class="num">${ok}</b> aciertos · <b class="num">${ko}</b> fallos · <b class="num">${bl}</b> en blanco</p></div></div>
+  <h3 style="margin:20px 0 8px">Revisión</h3>
+  <table class="stack"><thead><tr><th>Pregunta</th><th>Tu respuesta</th><th>Correcta</th></tr></thead><tbody>
+  ${s.q.map(c=>{const mine=c.pick===null||c.pick===-1?'En blanco':c.opts[c.pick];const good=mine===c.it.a;
+    return `<tr><td>${esc(c.it.q)}${c.it.e?`<details><summary>Explicación</summary>${esc(c.it.e)}</details>`:''}</td><td style="color:var(${good?'--ok':'--red'})">${esc(mine)}</td><td>${esc(c.it.a)}</td></tr>`}).join('')}
+  </tbody></table>
+  <div class="actions"><button class="btn pen" data-act="again">Nuevo examen</button></div></div>`;
+}
+
+/* PROGRESO */
+function progressView(){
+  const rows=bank.tabs.map(t=>{const c={new:0,learn:0,done:0};t.items.forEach(i=>c[status(i)]++);return {t,c,n:t.items.length}});
+  const tot=rows.reduce((a,r)=>({new:a.new+r.c.new,learn:a.learn+r.c.learn,done:a.done+r.c.done}),{new:0,learn:0,done:0});
+  const all=allItems().length||1,now=Date.now();
+  const due=allItems().filter(i=>P[i.k]?.b&&P[i.k].d<=now).length;
+  const worst=allItems().filter(i=>P[i.k]?.w).sort((a,b)=>P[b.k].w-P[a.k].w).slice(0,8);
+  const seg=c=>`<span class="stack3"><i style="width:${c.done/(c.done+c.learn+c.new||1)*100}%;background:var(--ok)"></i><i style="width:${c.learn/(c.done+c.learn+c.new||1)*100}%;background:#e8a317"></i></span>`;
+  view.innerHTML=`<div class="grid2">
+  <div class="panel"><h3>Cuánto dominas el temario</h3><div class="big num">${Math.round(tot.done/all*100)}%</div>
+   <p class="note">${tot.done} dominadas · ${tot.learn} aprendiendo · ${tot.new} sin ver${due?` · <b>${due} toca repasar hoy</b>`:''}</p>
+   <div class="legend"><span><i style="background:var(--ok)"></i>Dominada (la has sabido 4+ veces seguidas)</span><span><i style="background:#e8a317"></i>Aprendiendo</span><span><i style="background:var(--line)"></i>Sin ver</span></div>
+   ${rows.map(r=>`<div class="prow"><span>${esc(r.t.name)}</span><span class="num">${r.c.done}/${r.n}</span>${seg(r.c)}</div>`).join('')}</div>
+  <div class="panel"><h3>Las que más se te resisten</h3>
+   ${worst.length?`<table class="stack"><thead><tr><th>Pregunta</th><th class="num">Fallos</th></tr></thead><tbody>${worst.map(i=>`<tr><td>${esc(i.q)}</td><td class="num">${P[i.k].w}</td></tr>`).join('')}</tbody></table>
+   <div class="actions"><button class="btn r0" data-act="drillWorst">Practicar estas</button></div>`:'<p class="note">Aún no has fallado ninguna. Cuando falles, aparecerán aquí para que las practiques aparte.</p>'}
+  </div></div>
+  <div class="actions" style="justify-content:flex-end"><button class="btn ghost" data-act="reset">Borrar mi progreso</button></div>`;
+  session={mode:'progress',worst};
+}
+
+/* MIS DATOS */
+function dataView(){
+  const sheet=bank.sheet||ls.get('ax.sheet','')||DEFAULT_SHEET;
+  view.innerHTML=`<div class="grid2">
+  <div class="panel"><h3>Tu hoja de Google Sheets</h3>
+   <p class="note">La web lee la hoja directamente cada vez que la abres, así que lo que cambies en la hoja aparece aquí. La hoja debe estar compartida como “Cualquier persona con el enlace”.</p>
+   <label style="display:grid;gap:6px;margin-top:8px"><span class="note">Enlace de la hoja</span><input type="url" id="sheet" value="${esc(sheet)}" placeholder="https://docs.google.com/spreadsheets/d/…"></label>
+   <label style="display:grid;gap:6px;margin-top:10px"><span class="note">Pestañas que son temas (una por línea, escritas exactamente igual que en la hoja)</span><textarea id="tabs" rows="6" style="border:1.5px solid var(--line);background:var(--paper);border-radius:10px;padding:10px 12px;font-family:inherit;font-size:15px;line-height:1.5;resize:vertical">${esc(tabNames().join('\n'))}</textarea></label>
+   <div class="actions"><button class="btn pen" data-act="sheets">Cargar o actualizar</button></div><div id="msgS"></div></div>
+  <div class="panel"><h3>O sube el archivo</h3>
+   <ol class="steps"><li>En Google Sheets: <b>Archivo → Descargar → Microsoft Excel (.xlsx)</b>.</li><li>Arrástralo aquí o elígelo. Se leen todas las pestañas.</li></ol>
+   <label class="drop" id="drop"><input type="file" id="file" accept=".xlsx,.xls,.ods,.csv,.tsv" hidden><b>Elegir archivo</b><br><span class="note">.xlsx, .ods o .csv</span></label><div id="msgF"></div></div>
+  </div>
+  <div class="panel" style="margin-top:18px"><h3>Cómo debe estar tu hoja</h3>
+   <table class="stack"><thead><tr><th>Pregunta</th><th>Fallo</th><th>Respuesta correcta</th><th>Explicacion</th></tr></thead>
+   <tbody><tr><td>¿Cuántos artículos tiene la CE?</td><td>166</td><td>169</td><td>Además tiene disposiciones…</td></tr></tbody></table>
+   <p class="note">La primera fila son los títulos. <b>Fallo</b> es la respuesta equivocada típica: la página la usa como opción trampa en los tests y la muestra tachada al estudiar. Las filas sin pregunta o sin respuesta correcta se ignoran.</p>
+   <p class="note">Ahora mismo: ${bank.source==='demo'?'temario de ejemplo (10 preguntas).':`${allItems().length} preguntas en ${bank.tabs.length} temas${bank.at?`, cargadas el ${new Date(bank.at).toLocaleString('es-ES')}`:''}.`}
+   Tu progreso se guarda en este navegador: si cambias de ordenador o de móvil, empezará de cero.</p></div>`;
+  const drop=$('#drop'),file=$('#file');
+  file.onchange=()=>file.files[0]&&importFile(file.files[0]);
+  drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
+  drop.ondragleave=()=>drop.classList.remove('over');
+  drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');e.dataTransfer.files[0]&&importFile(e.dataTransfer.files[0])};
+}
+function msg(el,cls,t){const m=$(el);if(m)m.innerHTML=`<div class="msg ${cls}">${esc(t)}</div>`}
+async function apply(b,el){
+  b.at=Date.now();bank=prep(b);session=null;renderTemas();
+  try{const where=await storeBank(b);msg(el,'ok',`Listo: ${allItems().length} preguntas en ${bank.tabs.length} temas${where==='shared'?' (guardado para todos)':where==='private'?' (guardado en tu cuenta)':' (guardado en este navegador)'}.`)}
+  catch(e){msg(el,'info',`Cargado (${allItems().length} preguntas), pero no se pudo guardar en tu cuenta: solo durará en este navegador.`)}
+}
+async function importFile(f){
+  msg('#msgF','info','Leyendo '+f.name+'…');
+  try{await apply(await loadFromFile(f),'#msgF')}catch(e){msg('#msgF','err',e.msg||'No he podido leer el archivo.')}
+}
+const tabNames=()=>ls.get('ax.tabs',null)||DEFAULT_TABS;
+async function importSheets(){
+  const url=$('#sheet').value.trim(),tabs=$('#tabs').value.split('\n').map(t=>t.trim()).filter(Boolean);
+  ls.set('ax.sheet',url);ls.set('ax.tabs',tabs);
+  try{const b=await loadFromSheets(url,tabs,t=>msg('#msgS','info',t));await apply(b,'#msgS');
+    if(b.skipped.length)msg('#msgS','info',`Cargadas ${allItems().length} preguntas. Sin preguntas (revisa el nombre): ${b.skipped.join(', ')}.`)}
+  catch(e){msg('#msgS','err',e.msg||'No se pudo leer la hoja.')}
+}
+/* Explícamelo más fácil */
+function showEasy(t){const el=$('#easy');if(el)el.innerHTML=`<div class="lbl">Explicado fácil</div><div class="easy">${esc(t)}</div>`}
+async function explainEasy(it,btn){
+  btn.disabled=true;btn.textContent='Pensando…';
+  const prompt=`Eres un profesor paciente que prepara oposiciones de Administración en España. Explica esta pregunta de examen a alguien que NUNCA ha estudiado derecho ni administración.
+Pregunta: ${it.q}
+Respuesta correcta: ${it.a}
+${it.f?`Respuesta errónea típica (la trampa): ${it.f}\n`:''}${it.e?`Explicación del temario: ${it.e}\n`:''}
+Escribe en español, en texto plano sin markdown, máximo 120 palabras:
+1) Qué significa la pregunta, con palabras de la vida diaria (explica cualquier término técnico).
+2) Por qué la respuesta correcta es esa, con un ejemplo cotidiano.
+${it.f?'3) Por qué es fácil confundirse con la trampa.\n':''}Termina con una línea que empiece por "Truco para recordarlo:" con una regla mnemotécnica breve.
+No inventes datos legales que no estén en la pregunta o la explicación.`;
+  try{const r=await sample(prompt,{onText:({text})=>showEasy(text)});easyCache[it.k]=r.text;ls.set('ax.easy',easyCache);showEasy(r.text);btn.remove()}
+  catch(e){btn.disabled=false;btn.textContent='Explícamelo más fácil';
+    if(e?.code==='not_granted'){btn.remove();return}
+    const el=$('#easy');if(el)el.innerHTML=`<div class="msg err">${e?.code==='rate_limited'?'Demasiadas peticiones seguidas. Espera un poco.':'No se pudo generar la explicación ahora.'}</div>`}
+}
+
+/* ---------- Navegación ---------- */
+const ROUTES={aprender:learnView,test:()=>testView('test'),examen:()=>testView('exam'),progreso:progressView,datos:dataView};
+function route(){
+  const h=location.hash.slice(1);const r=ROUTES[h]?h:'aprender';
+  document.querySelectorAll('#modes a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+r));
+  $('#temas').style.display=r==='datos'||r==='progreso'?'none':'';
+  if(session&&session.mode!==curMode())session=null;
+  ROUTES[r]();
+}
+const curMode=()=>({aprender:'learn',test:'test',examen:'exam'})[ROUTES[location.hash.slice(1)]?location.hash.slice(1):'aprender'];
+window.addEventListener('hashchange',route);
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-t],[data-act],[data-g],[data-o]');if(!t)return;
+  if(t.dataset.t!==undefined){tema=t.dataset.t;ls.set('ax.tema',tema);session=null;renderTemas();route();return}
+  if(t.dataset.g!==undefined)return gradeLearn(+t.dataset.g);
+  if(t.dataset.o!==undefined)return pickOption(+t.dataset.o);
+  const a=t.dataset.act,s=session;
+  if(a==='show'){s.shown=true;learnView()}
+  else if(a==='again'){session=null;route()}
+  else if(a==='next'){s.i++;testView(s.mode)}
+  else if(a==='blank'){s.q[s.i].pick=-1;s.i++;testView(s.mode)}
+  else if(a==='retryBad'){startTest('test',shuffle(s.bad));testView('test')}
+  else if(a==='drillWorst'){startTest('test',shuffle(s.worst));location.hash='test'}
+  else if(a==='easy'){const it=s.mode==='learn'?s.q[s.i]:s.q[s.i].it;explainEasy(it,t)}
+  else if(a==='sheets')importSheets();
+  else if(a==='reset'){$('#dlgText').textContent='¿Borrar todo tu progreso? Las preguntas volverán a aparecer como nuevas. No se puede deshacer.';$('#dlg').classList.add('on')}
+});
+$('#dlgNo').onclick=()=>$('#dlg').classList.remove('on');
+$('#dlgOk').onclick=()=>{P={};ls.set('ax.progress',P);saveProgress();$('#dlg').classList.remove('on');route()};
+document.addEventListener('change',e=>{
+  if(e.target.id==='n'){ls.set('ax.n',+e.target.value);session=null;route()}
+  if(e.target.id==='pen'){ls.set('ax.pen',e.target.value)}
+});
+document.addEventListener('keydown',e=>{
+  if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||!session)return;
+  if(session.mode==='learn'){
+    if(e.key===' '&&!session.shown){e.preventDefault();session.shown=true;learnView()}
+    else if(session.shown&&'123'.includes(e.key))gradeLearn(+e.key-1);
+  }else if(session.mode==='test'||session.mode==='exam'){
+    const k='abcd'.indexOf(e.key.toLowerCase());const cur=session.q[session.i];if(!cur)return;
+    if(k>=0&&k<cur.opts.length&&!(session.mode==='test'&&cur.pick!==null))pickOption(k);
+    else if(e.key==='Enter'&&cur.pick!==null){session.i++;testView(session.mode)}
+  }
+});
+
+/* ---------- Arranque: muestra lo guardado y actualiza desde la hoja ---------- */
+bank=prep(ls.get('ax.bank',null)||structuredClone(DEMO));
+renderTemas();route();
+loadFromSheets(ls.get('ax.sheet','')||DEFAULT_SHEET,tabNames(),()=>{}).then(b=>{
+  b.at=Date.now();ls.set('ax.bank',b);
+  const keep=session&&session.mode!=='progress'&&(session.i>0||session.shown);
+  bank=prep(b);renderTemas();if(!keep){session=null;route()}
+}).catch(e=>{if(bank.source==='demo')$('#src').textContent='No se pudo leer la hoja · mostrando ejemplo';});
+}
+</script>
+</body>
+</html>
