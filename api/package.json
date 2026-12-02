@@ -1,0 +1,10 @@
+{
+  "name": "administraritza-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Guarda y lista los resultados de los cuestionarios de Administraritza",
+  "main": "server.js",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "pg": "8.13.1" }
+}

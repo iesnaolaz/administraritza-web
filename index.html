@@ -113,6 +113,7 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
     <a href="#aprender">Aprender</a>
     <a href="#test">Test</a>
     <a href="#progreso">Progreso</a>
+    <a href="#historial">Historial</a>
     <a href="#datos">Mis datos</a>
   </nav>
 </header>
@@ -270,11 +271,12 @@ const N=()=>+ls.get('ax.n',10);
 
 /* APRENDER */
 function startLearn(){
+  savePartial();
   const items=scope(),now=Date.now();
   const due=items.filter(i=>P[i.k]?.b&&P[i.k].d<=now).sort((a,b)=>P[a.k].b-P[b.k].b);
   const fresh=shuffle(items.filter(i=>!P[i.k]?.b));
   const q=[...due,...fresh].slice(0,N());
-  session={mode:'learn',q,i:0,shown:false,total:q.length,done:0};
+  session={mode:'learn',q,i:0,shown:false,total:q.length,done:0,...newRec()};
 }
 function learnView(){
   if(!session||session.mode!=='learn')startLearn();
@@ -311,11 +313,14 @@ function learnView(){
 }
 function gradeLearn(g){
   const s=session,it=s.q[s.i];rate(it,g);
+  if(!s.log[it.k])s.log[it.k]={q:it.q,tema:it.tab,r:['no','dudo','si'][g]};
   if(g===0){s.q.splice(Math.min(s.i+4,s.q.length),0,it);s.total++}
-  s.i++;s.done++;s.shown=false;learnView();
+  s.i++;s.done++;s.shown=false;
+  if(s.i>=s.q.length)record(s,true);
+  learnView();
 }
 
-/* TEST y EXAMEN */
+/* TEST */
 function options(it,pool){
   const isNum=/\d/.test(it.a);
   const others=shuffle(pool.filter(o=>o.a&&norm(o.a)!==norm(it.a)&&norm(o.a)!==norm(it.f)));
@@ -326,8 +331,9 @@ function options(it,pool){
   return shuffle([it.a,...picks]);
 }
 function startTest(mode,list){
+  savePartial();
   const pool=scope(),items=list||shuffle(pool).slice(0,N());
-  session={mode,q:items.map(it=>({it,opts:options(it,allItems().filter(o=>o.tab===it.tab).length>3?allItems().filter(o=>o.tab===it.tab):allItems()),pick:null})),i:0};
+  session={mode,q:items.map(it=>({it,opts:options(it,allItems().filter(o=>o.tab===it.tab).length>3?allItems().filter(o=>o.tab===it.tab):allItems()),pick:null})),i:0,...newRec()};
 }
 function testView(mode){
   if(!session||session.mode!==mode)startTest(mode);
@@ -363,7 +369,78 @@ function testResult(){
   <p>${bad.length?`Has fallado ${bad.length}. Repásalas ahora, mientras la explicación está fresca: es cuando más se aprende.`:'Todas correctas. Prueba con otro tema o con más preguntas por sesión.'}</p>
   <div class="actions">${bad.length?`<button class="btn r0" data-act="retryBad">Repetir las falladas</button>`:''}<button class="btn pen" data-act="again">Otro test</button></div></div>`;
   session.bad=bad.map(c=>c.it);
+  record(session,true);
 }
+/* ---------- Registro de resultados (se envían al servidor) ---------- */
+const API='https://administraritza-api.onrender.com';
+const newRec=()=>({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),t0:new Date().toISOString(),tema:tema==='*'?'Todos los temas':tema,log:{}});
+function payload(s,completo){
+  let d,ok,ko,du=0;
+  if(s.mode==='learn'){d=Object.values(s.log);ok=d.filter(x=>x.r==='si').length;ko=d.filter(x=>x.r==='no').length;du=d.filter(x=>x.r==='dudo').length}
+  else{d=s.q.filter(c=>c.pick!==null).map(c=>({q:c.it.q,tema:c.it.tab,elegida:c.opts[c.pick],correcta:c.it.a,ok:c.opts[c.pick]===c.it.a}));ok=d.filter(x=>x.ok).length;ko=d.length-ok}
+  return {sesion_id:s.id,inicio:s.t0,fin:new Date().toISOString(),modo:s.mode==='learn'?'aprender':'test',tema:s.tema,total:d.length,aciertos:ok,fallos:ko,dudas:du,detalle:d,completo};
+}
+let outbox=ls.get('ax.outbox',{}),flushing=false;
+function queue(p){const old=outbox[p.sesion_id];if(old&&old.completo&&!p.completo)return;outbox[p.sesion_id]=p;ls.set('ax.outbox',outbox)}
+function record(s,completo){
+  if(!s||!s.id||s.sent)return;
+  const p=payload(s,completo);if(!p.total)return;
+  if(completo)s.sent=true;
+  queue(p);flush();
+}
+function savePartial(){const s=session;if(s&&s.id&&!s.sent&&(s.mode==='learn'||s.mode==='test'))record(s,false)}
+async function flush(){
+  if(flushing)return;flushing=true;
+  try{for(const id of Object.keys(outbox)){
+    const r=await fetch(API+'/api/resultados',{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify(outbox[id]),keepalive:true});
+    if(r.ok||r.status===400){delete outbox[id];ls.set('ax.outbox',outbox)}else break;
+  }}catch(e){}
+  flushing=false;
+}
+addEventListener('pagehide',()=>{
+  const s=session;if(!s||!s.id||s.sent)return;const p=payload(s,false);if(!p.total)return;
+  queue(p);try{navigator.sendBeacon(API+'/api/resultados',new Blob([JSON.stringify(p)],{type:'text/plain'}))}catch(e){}
+});
+addEventListener('online',flush);
+
+/* HISTORIAL */
+const fmt=d=>new Date(d).toLocaleString('es-ES',{timeZone:'Europe/Madrid',weekday:'short',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+const dur=(a,b)=>{const m=Math.max(0,Math.round((new Date(b)-new Date(a))/60000));return m<1?'<1 min':m<60?m+' min':Math.floor(m/60)+' h '+(m%60)+' min'};
+async function historyView(){
+  session=null;const clave=ls.get('ax.clave','');const pend=Object.keys(outbox).length;
+  const pendNote=pend?`<p class="note">${pend} sesión(es) de este navegador aún no se han enviado; se enviarán en cuanto haya conexión.</p>`:'';
+  if(!clave){
+    view.innerHTML=`<div class="card" style="max-width:520px"><h2>Historial de cuestionarios</h2>
+    <p>Aquí ves cuándo se ha hecho cada cuestionario y qué resultado se obtuvo. Escribe la clave para verlo.</p>
+    <form id="fclave" class="setup" style="margin:0"><label style="flex:1">Clave<input type="password" id="clave" autocomplete="current-password" required></label><button class="btn pen">Ver historial</button></form>${pendNote}</div>`;
+    $('#fclave').onsubmit=e=>{e.preventDefault();ls.set('ax.clave',$('#clave').value.trim());historyView()};
+    return;
+  }
+  view.innerHTML=`<div class="card"><p>Cargando historial… Si el servidor estaba dormido puede tardar hasta un minuto.</p></div>`;
+  let data;
+  try{
+    const r=await fetch(API+'/api/resultados?limit=500',{headers:{'x-clave':clave}});
+    if(r.status===401){ls.set('ax.clave','');view.innerHTML=`<div class="card"><div class="msg err">Clave incorrecta.</div><div class="actions"><button class="btn pen" data-act="hist">Volver a intentarlo</button></div></div>`;return}
+    if(!r.ok)throw 0;data=(await r.json()).resultados||[];
+  }catch(e){view.innerHTML=`<div class="card"><div class="msg err">No se pudo conectar con el servidor de resultados.</div><div class="actions"><button class="btn pen" data-act="hist">Reintentar</button></div>${pendNote}</div>`;return}
+  if(location.hash!=='#historial')return;
+  const week=data.filter(x=>Date.now()-new Date(x.fin)<7*864e5);
+  const pct=a=>{const t=a.reduce((s,x)=>s+x.total,0);return t?Math.round(a.reduce((s,x)=>s+x.aciertos,0)/t*100)+'%':'—'};
+  const last=data[0];
+  view.innerHTML=`<div class="grid2">
+   <div class="panel"><h3>Último cuestionario</h3>${last?`<div class="big num" style="font-size:clamp(32px,5vw,48px)">${last.aciertos}/${last.total}</div><p class="note">${esc(fmt(last.fin))} · ${last.modo==='test'?'Test':'Aprender'} · ${esc(last.tema)}${last.completo?'':' · sin terminar'}</p>`:'<p class="note">Todavía no hay ningún cuestionario registrado.</p>'}</div>
+   <div class="panel"><h3>Últimos 7 días</h3><div class="big num" style="font-size:clamp(32px,5vw,48px)">${week.length}</div><p class="note">sesiones · ${pct(week)} de aciertos · ${week.reduce((s,x)=>s+x.total,0)} preguntas</p></div>
+  </div>
+  <div class="panel" style="margin-top:18px"><h3>Todas las sesiones (${data.length})</h3>${pendNote}
+   ${data.length?`<table class="stack"><thead><tr><th>Fecha y hora</th><th>Modo</th><th>Tema</th><th class="num">Resultado</th><th class="num">Duración</th><th>Falladas</th></tr></thead><tbody>
+   ${data.map(x=>{const bad=(x.detalle||[]).filter(d=>d.ok===false||d.r==='no');
+     return `<tr><td>${esc(fmt(x.fin))}${x.completo?'':' <span class="note">(sin terminar)</span>'}</td><td>${x.modo==='test'?'Test':'Aprender'}</td><td>${esc(x.tema)}</td>
+     <td class="num"><b>${x.aciertos}/${x.total}</b> · ${x.total?Math.round(x.aciertos/x.total*100):0}%${x.dudas?` · ${x.dudas} dudas`:''}</td><td class="num">${dur(x.inicio,x.fin)}</td>
+     <td>${bad.length?`<details><summary>${bad.length}</summary><ul style="margin:6px 0;padding-left:18px">${bad.map(d=>`<li>${esc(d.q)}${d.elegida?`<br><span class="trap">Respondió: ${esc(d.elegida)}</span>`:''}</li>`).join('')}</ul></details>`:'—'}</td></tr>`}).join('')}
+   </tbody></table>`:''}
+   <div class="actions"><button class="btn pen" data-act="hist">Actualizar</button><button class="btn ghost" data-act="logout">Olvidar la clave en este navegador</button></div></div>`;
+}
+
 /* PROGRESO */
 function progressView(){
   const rows=bank.tabs.map(t=>{const c={new:0,learn:0,done:0};t.items.forEach(i=>c[status(i)]++);return {t,c,n:t.items.length}});
@@ -433,35 +510,37 @@ function showEasy(t){const el=$('#easy');if(el)el.innerHTML=`<div class="lbl">Ex
 function explainEasy(it,btn){showEasy(easyFor(it));btn.closest('.actions')?.querySelectorAll('[data-act=easy]').forEach(b=>b.remove())}
 
 /* ---------- Navegación ---------- */
-const ROUTES={aprender:learnView,test:()=>testView('test'),progreso:progressView,datos:dataView};
+const ROUTES={aprender:learnView,test:()=>testView('test'),progreso:progressView,historial:historyView,datos:dataView};
 function route(){
   const h=location.hash.slice(1);const r=ROUTES[h]?h:'aprender';
   document.querySelectorAll('#modes a').forEach(a=>a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+r));
-  $('#temas').style.display=r==='datos'||r==='progreso'?'none':'';
-  if(session&&session.mode!==curMode())session=null;
+  $('#temas').style.display=r==='datos'||r==='progreso'||r==='historial'?'none':'';
+  if(session&&session.mode!==curMode()){savePartial();session=null}
   ROUTES[r]();
 }
 const curMode=()=>({aprender:'learn',test:'test'})[ROUTES[location.hash.slice(1)]?location.hash.slice(1):'aprender'];
 window.addEventListener('hashchange',route);
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-t],[data-act],[data-g],[data-o]');if(!t)return;
-  if(t.dataset.t!==undefined){tema=t.dataset.t;ls.set('ax.tema',tema);session=null;renderTemas();route();return}
+  if(t.dataset.t!==undefined){tema=t.dataset.t;ls.set('ax.tema',tema);savePartial();session=null;renderTemas();route();return}
   if(t.dataset.g!==undefined)return gradeLearn(+t.dataset.g);
   if(t.dataset.o!==undefined)return pickOption(+t.dataset.o);
   const a=t.dataset.act,s=session;
   if(a==='show'){s.shown=true;learnView()}
-  else if(a==='again'){session=null;route()}
+  else if(a==='again'){savePartial();session=null;route()}
   else if(a==='next'){s.i++;testView(s.mode)}
   else if(a==='retryBad'){startTest('test',shuffle(s.bad));testView('test')}
   else if(a==='drillWorst'){startTest('test',shuffle(s.worst));location.hash='test'}
   else if(a==='easy'){const it=s.mode==='learn'?s.q[s.i]:s.q[s.i].it;explainEasy(it,t)}
   else if(a==='sheets')importSheets();
+  else if(a==='hist')historyView();
+  else if(a==='logout'){ls.set('ax.clave','');historyView()}
   else if(a==='reset'){$('#dlgText').textContent='¿Borrar todo tu progreso? Las preguntas volverán a aparecer como nuevas. No se puede deshacer.';$('#dlg').classList.add('on')}
 });
 $('#dlgNo').onclick=()=>$('#dlg').classList.remove('on');
 $('#dlgOk').onclick=()=>{P={};ls.set('ax.progress',P);saveProgress();$('#dlg').classList.remove('on');route()};
 document.addEventListener('change',e=>{
-  if(e.target.id==='n'){ls.set('ax.n',+e.target.value);session=null;route()}
+  if(e.target.id==='n'){ls.set('ax.n',+e.target.value);savePartial();session=null;route()}
 });
 document.addEventListener('keydown',e=>{
   if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||!session)return;
@@ -476,6 +555,7 @@ document.addEventListener('keydown',e=>{
 });
 
 /* ---------- Arranque: muestra lo guardado y actualiza desde la hoja ---------- */
+setTimeout(flush,1500);
 bank=prep(ls.get('ax.bank',null)||structuredClone(DEMO));
 renderTemas();route();
 fetch('easy.json',{cache:'no-cache'}).then(r=>r.ok?r.json():[]).then(j=>{if(Array.isArray(j)){EASY=j;if(!session||!session.i)route()}}).catch(()=>{});
